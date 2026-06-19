@@ -1,0 +1,13 @@
+# Keep the build context small and reproducible.
+.git
+.gitignore
+__pycache__/
+*.pyc
+*.pyo
+.env
+_sandbox/
+data/
+logs/
+*.pdf
+README.md
+CARA_MENJALANKAN.txt

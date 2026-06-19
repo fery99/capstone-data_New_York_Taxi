@@ -1,0 +1,191 @@
+================================================================================
+ CARA MENJALANKAN — New York Taxi ETL Pipeline (Capstone 1 / JCDEAH-009)
+================================================================================
+
+Folder project : C:\Users\ACER\PURWADHIKA-BC\Capstone-1_JCDEAH009
+Urutan pipeline: extract -> transform -> load -> data quality check
+
+Ada DUA cara menjalankan pipeline-nya: (A) LOKAL pakai Python, atau (B) DOCKER.
+Pilih salah satu. Setelah pipeline selesai, bagian (C) menjelaskan cara melihat
+hasilnya dengan DBeaver + PostgreSQL. Untuk demo paling cepat, lihat juga
+bagian "TES CEPAT" di bawah.
+
+Catatan Windows: perintah shell script (.sh) dijalankan lewat GIT BASH
+(klik kanan di folder project -> "Git Bash Here"). Jangan pakai CMD/PowerShell
+untuk script .sh.
+
+--------------------------------------------------------------------------------
+ A. MENJALANKAN SECARA LOKAL (PYTHON)
+--------------------------------------------------------------------------------
+
+LANGKAH 1 — Buka terminal di folder project
+    Git Bash:
+        cd /c/Users/ACER/PURWADHIKA-BC/Capstone-1_JCDEAH009
+    PowerShell:
+        cd C:\Users\ACER\PURWADHIKA-BC\Capstone-1_JCDEAH009
+
+LANGKAH 2 — (Disarankan) buat & aktifkan virtual environment
+    PowerShell:
+        python -m venv .venv
+        .venv\Scripts\Activate.ps1
+    Git Bash:
+        python -m venv .venv
+        source .venv/Scripts/activate
+
+LANGKAH 3 — Install dependensi
+        pip install -r requirements.txt
+
+LANGKAH 4 — Jalankan SELURUH pipeline dengan 1 perintah (cara automation)
+    Git Bash (DISARANKAN, sesuai spesifikasi shell script):
+        bash scripts/run_pipeline.sh
+
+    ATAU lewat Python langsung (bisa di PowerShell maupun Git Bash):
+        python -m app.main all
+
+    -> Proses akan mengunduh data (~64 MB), mentransformasi ~3,7 juta baris,
+       menulis CSV, lalu menjalankan data quality check.
+       Estimasi waktu full run: ~6-7 menit (tergantung mesin & koneksi).
+
+LANGKAH 5 — Lihat hasilnya
+        data/raw/            -> file sumber yang diunduh
+        data/transformed/    -> hasil transform (parquet)
+        data/mart/           -> yellow_tripdata_2026-01.csv  (DATA MART FINAL)
+        data/mart_cleaned/   -> valid.csv, quarantine.csv, quality_report.txt/json
+        logs/pipeline.log    -> log seluruh proses (ada timestamp tiap tahap)
+
+(Opsional) Menjalankan PER TAHAP:
+        python -m app.main extract
+        python -m app.main transform
+        python -m app.main load
+        python -m app.main quality
+
+--------------------------------------------------------------------------------
+ B. MENJALANKAN DENGAN DOCKER
+--------------------------------------------------------------------------------
+
+LANGKAH 1 — Pastikan Docker Desktop sudah BERJALAN (ikon Docker hijau/running).
+
+LANGKAH 2 — Buka terminal di folder project (CMD/PowerShell/Git Bash semua bisa)
+        cd C:\Users\ACER\PURWADHIKA-BC\Capstone-1_JCDEAH009
+
+LANGKAH 3 — Build image + jalankan pipeline (1 perintah)
+        docker compose up --build
+
+    Yang terjadi otomatis:
+      - image di-build dari Dockerfile lokal
+      - environment variable DATA_URL dikirim ke container
+      - folder ./data dan ./logs di-mount, jadi hasil & log muncul di mesin Anda
+
+LANGKAH 4 — Lihat hasil di folder yang sama seperti LANGKAH 5 bagian A
+        (data/mart, data/mart_cleaned, logs/pipeline.log)
+
+LANGKAH 5 — (Opsional) menjalankan ulang / membersihkan
+        docker compose up          # jalankan lagi tanpa rebuild
+        docker compose down        # hentikan & hapus container
+
+--------------------------------------------------------------------------------
+ C. MELIHAT DATA DENGAN DBEAVER (POSTGRESQL)
+--------------------------------------------------------------------------------
+Catatan: bagian ini OPSIONAL, hanya untuk eksplorasi data pakai SQL client.
+Bukan bagian dari pipeline ETL yang dinilai. Butuh pipeline sudah pernah
+dijalankan minimal sekali (LANGKAH A atau B di atas) sehingga file CSV di
+data/mart/ dan data/mart_cleaned/ sudah ada.
+
+LANGKAH 1 — Pastikan Docker Desktop sudah BERJALAN, lalu nyalakan PostgreSQL
+    (service "postgres" terpisah dari "etl", didefinisikan di docker-compose.yml):
+        docker compose up -d postgres
+
+    Tunggu beberapa detik sampai sehat. Cek statusnya:
+        docker compose ps
+    Kolom STATUS untuk "nyc-taxi-postgres" harus menunjukkan "healthy".
+
+LANGKAH 2 — Install dependensi tambahan (driver Postgres untuk Python)
+    Tidak termasuk di requirements.txt utama karena tidak dibutuhkan pipeline ETL:
+        pip install -r scripts/requirements-dbeaver.txt
+
+LANGKAH 3 — Load CSV hasil pipeline ke PostgreSQL
+        python scripts/export_to_postgres.py
+
+    Script ini membaca data/mart/*.csv, data/mart_cleaned/valid.csv, dan
+    data/mart_cleaned/quarantine.csv, lalu menulisnya ke 3 tabel PostgreSQL:
+    mart, valid, quarantine. Untuk full data (~3,7 juta baris) butuh
+    beberapa menit.
+
+LANGKAH 4 — Buka DBeaver, buat koneksi baru
+        Database -> New Database Connection -> pilih "PostgreSQL" -> Next
+
+    Isi field koneksi (sama dengan default di .env.example):
+        Host        : localhost
+        Port        : 5432
+        Database    : nyc_taxi
+        Username    : taxi
+        Password    : taxi
+
+    Klik "Test Connection..." (kalau diminta download driver PostgreSQL JDBC,
+    klik Download — sekali saja) -> Finish.
+
+LANGKAH 5 — Lihat / query datanya
+    Di Database Navigator, expand: koneksi -> Databases -> nyc_taxi -> Schemas
+    -> public -> Tables. Akan ada 3 tabel: mart, valid, quarantine.
+    Double-click tabel untuk lihat datanya, atau buka SQL Editor (Ctrl+])
+    untuk query bebas, contoh:
+
+        SELECT pickup_borough, COUNT(*) AS trips
+        FROM mart
+        GROUP BY pickup_borough
+        ORDER BY trips DESC;
+
+        SELECT error_type, COUNT(*) FROM quarantine GROUP BY error_type;
+
+LANGKAH 6 — (Opsional) kalau pipeline dijalankan ulang dan ingin sinkronkan
+    ulang datanya ke Postgres, cukup ulangi LANGKAH 3 (tabel akan ditimpa).
+
+LANGKAH 7 — (Opsional) mematikan PostgreSQL kalau sudah tidak dipakai
+        docker compose stop postgres     # berhenti, data tetap tersimpan
+        docker compose down              # hentikan etl+postgres sekaligus
+
+    Catatan ukuran: kalau Anda sebelumnya pernah membuat data/taxi.db (SQLite)
+    untuk keperluan yang sama, file itu boleh dihapus karena sudah digantikan
+    oleh setup PostgreSQL ini.
+
+--------------------------------------------------------------------------------
+ TES CEPAT (tanpa harus memproses 3,7 juta baris)
+--------------------------------------------------------------------------------
+
+Pakai SAMPLE_ROWS untuk memproses hanya sebagian baris (jauh lebih cepat):
+
+    Git Bash / Linux / macOS:
+        SAMPLE_ROWS=100000 python -m app.main all
+        SAMPLE_ROWS=100000 docker compose up --build
+
+    PowerShell:
+        $env:SAMPLE_ROWS=100000; python -m app.main all
+
+Tes OFFLINE (tanpa internet) memakai data sintetis:
+        python scripts/generate_sample_data.py --rows 2000 --out ./_sandbox
+        python -m app.main all \
+            --data-url ./_sandbox/yellow_tripdata_2026-01.parquet \
+            --zone-url ./_sandbox/taxi_zone_lookup.csv
+
+--------------------------------------------------------------------------------
+ PENGATURAN (opsional, lewat environment variable atau opsi CLI)
+--------------------------------------------------------------------------------
+    DATA_URL          URL file parquet sumber (default: data Januari 2026)
+    ZONE_LOOKUP_URL   URL taxi zone lookup csv
+    MAX_WORKERS       jumlah proses untuk transform (default: min(4, jumlah CPU))
+    SAMPLE_ROWS       proses N baris pertama saja (default: 0 = semua)
+    FORCE_DOWNLOAD    true = unduh ulang walau file sudah ada
+
+    Padanan opsi CLI: --data-url --zone-url --workers --sample-rows --force
+
+    Khusus PostgreSQL/DBeaver (lihat bagian C), default sudah cocok dengan
+    docker-compose.yml, tidak perlu diubah kecuali mau:
+    POSTGRES_DB=nyc_taxi  POSTGRES_USER=taxi  POSTGRES_PASSWORD=taxi  POSTGRES_PORT=5432
+
+--------------------------------------------------------------------------------
+ RINGKAS — perintah tercepat untuk mulai
+--------------------------------------------------------------------------------
+    LOKAL    :  pip install -r requirements.txt  &&  bash scripts/run_pipeline.sh
+    DOCKER   :  docker compose up --build
+    DBEAVER  :  docker compose up -d postgres  &&  pip install -r scripts/requirements-dbeaver.txt  &&  python scripts/export_to_postgres.py
+================================================================================

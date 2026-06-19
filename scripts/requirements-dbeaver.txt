@@ -1,0 +1,8 @@
+# Extra dependencies for scripts/export_to_postgres.py (and export_to_sqlite.py).
+# Not required by the graded ETL pipeline - install only if you want to
+# browse the output data with DBeaver (or another SQL client).
+#
+#   pip install -r scripts/requirements-dbeaver.txt
+
+sqlalchemy==2.0.51
+psycopg2-binary==2.9.12
